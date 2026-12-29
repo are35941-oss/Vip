@@ -1,0 +1,436 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Global Primitives ----------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'are35941@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidTimestampCreate(ts) {
+      return ts is timestamp && ts == request.time;
+    }
+
+    function isValidTimestampUpdate(ts) {
+      return ts is timestamp && ts == request.time;
+    }
+
+    function isValidHostname(host) {
+      return host is string && host.size() >= 3 && host.size() <= 64 && host.matches('^[a-z0-9][a-z0-9\\-]{1,62}[a-z0-9]$');
+    }
+
+    function isValidEnvKeys(keys) {
+      return keys is list && keys.size() <= 15 && (keys.size() == 0 || (keys[0] is string && keys[0].size() >= 1 && keys[0].size() <= 64));
+    }
+
+    // ---------- Entity Validation Blueprints ----------
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'email', 'photoURL', 'role', 'status', 'team', 'vpsQuota', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'photoURL', 'role', 'status', 'team', 'vpsQuota', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.photoURL is string && data.photoURL.size() <= 500 &&
+        data.role in ['admin', 'engineer', 'viewer'] &&
+        data.status in ['active', 'suspended'] &&
+        data.team is string && data.team.size() <= 60 &&
+        data.vpsQuota is number && data.vpsQuota >= 1 && data.vpsQuota <= 20 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidVpsInstance(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'ownerEmail', 'hostname', 'region', 'osImage',
+          'ramGb', 'vCores', 'diskGb', 'ipv4', 'ipv6', 'status',
+          'sshxEnabled', 'sshxSessionId', 'sshxReadOnly', 'sshKeyFingerprint',
+          'cpuUsagePct', 'ramUsedGb', 'diskUsedGb', 'autoBackups',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'ownerEmail', 'hostname', 'region', 'osImage',
+          'ramGb', 'vCores', 'diskGb', 'ipv4', 'ipv6', 'status',
+          'sshxEnabled', 'sshxSessionId', 'sshxReadOnly', 'sshKeyFingerprint',
+          'cpuUsagePct', 'ramUsedGb', 'diskUsedGb', 'autoBackups',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerId) &&
+        data.ownerEmail is string && data.ownerEmail.size() >= 3 && data.ownerEmail.size() <= 160 &&
+        isValidHostname(data.hostname) &&
+        data.region in ['ap-south-1', 'ap-southeast-1', 'eu-central-1', 'us-east-1', 'us-west-2'] &&
+        data.osImage in ['ubuntu-24.04-lts', 'debian-12-bookworm', 'rocky-9-enterprise', 'alpine-3.20-virt'] &&
+        data.ramGb == 64 &&
+        data.vCores == 32 &&
+        data.diskGb == 500 &&
+        data.ipv4 is string && data.ipv4.size() >= 7 && data.ipv4.size() <= 45 &&
+        data.ipv6 is string && data.ipv6.size() >= 2 && data.ipv6.size() <= 64 &&
+        data.status in ['provisioning', 'running', 'stopped', 'restarting', 'terminated'] &&
+        data.sshxEnabled is bool &&
+        data.sshxSessionId is string && data.sshxSessionId.size() <= 128 &&
+        data.sshxReadOnly is bool &&
+        data.sshKeyFingerprint is string && data.sshKeyFingerprint.size() <= 120 &&
+        data.cpuUsagePct is number && data.cpuUsagePct >= 0 && data.cpuUsagePct <= 100 &&
+        data.ramUsedGb is number && data.ramUsedGb >= 0 && data.ramUsedGb <= 64 &&
+        data.diskUsedGb is number && data.diskUsedGb >= 0 && data.diskUsedGb <= 500 &&
+        data.autoBackups is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDeployment(data) {
+      return data.keys().hasAll([
+          'id', 'vpsId', 'ownerId', 'appName', 'repoUrl', 'branch', 'stack',
+          'domain', 'port', 'envKeys', 'status', 'commitSha', 'buildDurationSec',
+          'logSummary', 'autoDeployOnPush', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'vpsId', 'ownerId', 'appName', 'repoUrl', 'branch', 'stack',
+          'domain', 'port', 'envKeys', 'status', 'commitSha', 'buildDurationSec',
+          'logSummary', 'autoDeployOnPush', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.vpsId) &&
+        isValidId(data.ownerId) &&
+        data.appName is string && data.appName.size() >= 2 && data.appName.size() <= 60 && data.appName.matches('^[a-zA-Z0-9][a-zA-Z0-9_\\-\\.]*$') &&
+        data.repoUrl is string && data.repoUrl.size() >= 8 && data.repoUrl.size() <= 300 &&
+        data.branch is string && data.branch.size() >= 1 && data.branch.size() <= 80 &&
+        data.stack in ['docker', 'nextjs', 'nodejs', 'python', 'go', 'static'] &&
+        data.domain is string && data.domain.size() >= 3 && data.domain.size() <= 120 &&
+        data.port is number && data.port >= 1 && data.port <= 65535 &&
+        isValidEnvKeys(data.envKeys) &&
+        data.status in ['queued', 'building', 'deployed', 'failed', 'rolled_back'] &&
+        data.commitSha is string && data.commitSha.size() >= 7 && data.commitSha.size() <= 40 &&
+        data.buildDurationSec is number && data.buildDurationSec >= 0 && data.buildDurationSec <= 3600 &&
+        data.logSummary is string && data.logSummary.size() <= 4000 &&
+        data.autoDeployOnPush is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSshxSession(data) {
+      return data.keys().hasAll([
+          'id', 'vpsId', 'ownerId', 'title', 'shareToken', 'accessMode',
+          'status', 'workingDir', 'commandCount', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'vpsId', 'ownerId', 'title', 'shareToken', 'accessMode',
+          'status', 'workingDir', 'commandCount', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.vpsId) &&
+        isValidId(data.ownerId) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 80 &&
+        data.shareToken is string && data.shareToken.size() >= 8 && data.shareToken.size() <= 64 && data.shareToken.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.accessMode in ['read-only', 'read-write'] &&
+        data.status in ['active', 'closed'] &&
+        data.workingDir is string && data.workingDir.size() >= 1 && data.workingDir.size() <= 200 &&
+        data.commandCount is number && data.commandCount >= 0 && data.commandCount <= 10000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSshxCommand(data) {
+      return data.keys().hasAll(['cmdId', 'sessionId', 'ownerId', 'command', 'output', 'exitCode', 'createdAt']) &&
+        data.keys().hasOnly(['cmdId', 'sessionId', 'ownerId', 'command', 'output', 'exitCode', 'createdAt']) &&
+        isValidId(data.cmdId) &&
+        isValidId(data.sessionId) &&
+        isValidId(data.ownerId) &&
+        data.command is string && data.command.size() >= 1 && data.command.size() <= 500 &&
+        data.output is string && data.output.size() <= 4000 &&
+        data.exitCode is number && data.exitCode >= 0 && data.exitCode <= 255 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'actorId', 'actorEmail', 'action', 'targetType', 'targetId', 'summary', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'actorId', 'actorEmail', 'action', 'targetType', 'targetId', 'summary', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.actorId) &&
+        data.actorEmail is string && data.actorEmail.size() >= 3 && data.actorEmail.size() <= 160 &&
+        data.action in [
+          'vps_create', 'vps_start', 'vps_stop', 'vps_restart', 'vps_terminate',
+          'deploy_trigger', 'deploy_rollback', 'sshx_open', 'sshx_close', 'sshx_share',
+          'user_role_update', 'user_status_update', 'user_quota_update'
+        ] &&
+        data.targetType in ['vps', 'deployment', 'sshx', 'user'] &&
+        isValidId(data.targetId) &&
+        data.summary is string && data.summary.size() >= 3 && data.summary.size() <= 240 &&
+        data.createdAt is timestamp;
+    }
+
+    // ---------- Connection Check ----------
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    // ---------- /users/{userId} (PII Isolated) ----------
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerified() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == userId &&
+        incoming().uid == request.auth.uid &&
+        incoming().email == request.auth.token.email &&
+        isValidTimestampCreate(incoming().createdAt) &&
+        isValidTimestampCreate(incoming().updatedAt) &&
+        (
+          (isBootstrappedAdmin() && incoming().role == 'admin' && incoming().status == 'active') ||
+          (!isBootstrappedAdmin() && incoming().role == 'engineer' && incoming().status == 'active' && incoming().vpsQuota == 2)
+        );
+
+      allow update: if isVerified() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestampUpdate(incoming().updatedAt) &&
+        (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'status', 'team', 'vpsQuota', 'displayName', 'photoURL', 'updatedAt'])) ||
+          (isOwner(userId) && existing().status == 'active' && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'team', 'updatedAt']))
+        );
+
+      allow delete: if isAdmin() && isValidId(userId) && userId != request.auth.uid;
+    }
+
+    // ---------- /admins/{userId} ----------
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidId(userId) &&
+        isValidAdminRecord(incoming()) &&
+        incoming().uid == userId &&
+        incoming().grantedBy == request.auth.uid &&
+        isValidTimestampCreate(incoming().createdAt);
+
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(userId) && userId != request.auth.uid;
+    }
+
+    // ---------- /vps_instances/{vpsId} ----------
+    match /vps_instances/{vpsId} {
+      allow get: if isSignedIn() && isValidId(vpsId) && (isAdmin() || existing().ownerId == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || existing().ownerId == request.auth.uid);
+
+      allow create: if isVerified() &&
+        isValidId(vpsId) &&
+        isValidVpsInstance(incoming()) &&
+        incoming().id == vpsId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().ownerEmail == request.auth.token.email &&
+        incoming().status in ['provisioning', 'running'] &&
+        isValidTimestampCreate(incoming().createdAt) &&
+        isValidTimestampCreate(incoming().updatedAt);
+
+      allow update: if isVerified() &&
+        isValidId(vpsId) &&
+        isValidVpsInstance(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().ownerEmail == existing().ownerEmail &&
+        incoming().ramGb == existing().ramGb &&
+        incoming().vCores == existing().vCores &&
+        incoming().diskGb == existing().diskGb &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestampUpdate(incoming().updatedAt) &&
+        (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid &&
+            existing().status != 'terminated' &&
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cpuUsagePct', 'ramUsedGb', 'diskUsedGb', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['sshxEnabled', 'sshxSessionId', 'sshxReadOnly', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['autoBackups', 'sshKeyFingerprint', 'updatedAt'])
+            )
+          )
+        );
+
+      allow delete: if isVerified() && isValidId(vpsId) && (isAdmin() || existing().ownerId == request.auth.uid);
+    }
+
+    // ---------- /deployments/{deployId} ----------
+    match /deployments/{deployId} {
+      allow get: if isSignedIn() && isValidId(deployId) && (isAdmin() || existing().ownerId == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || existing().ownerId == request.auth.uid);
+
+      allow create: if isVerified() &&
+        isValidId(deployId) &&
+        isValidDeployment(incoming()) &&
+        incoming().id == deployId &&
+        incoming().ownerId == request.auth.uid &&
+        isValidTimestampCreate(incoming().createdAt) &&
+        isValidTimestampCreate(incoming().updatedAt) &&
+        exists(/databases/$(database)/documents/vps_instances/$(incoming().vpsId)) &&
+        (
+          isAdmin() ||
+          get(/databases/$(database)/documents/vps_instances/$(incoming().vpsId)).data.ownerId == request.auth.uid
+        );
+
+      allow update: if isVerified() &&
+        isValidId(deployId) &&
+        isValidDeployment(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().vpsId == existing().vpsId &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestampUpdate(incoming().updatedAt) &&
+        (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid &&
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'buildDurationSec', 'logSummary', 'commitSha', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['autoDeployOnPush', 'branch', 'envKeys', 'updatedAt'])
+            )
+          )
+        );
+
+      allow delete: if isVerified() && isValidId(deployId) && (isAdmin() || existing().ownerId == request.auth.uid);
+    }
+
+    // ---------- /sshx_sessions/{sessionId} ----------
+    match /sshx_sessions/{sessionId} {
+      allow get: if isSignedIn() && isValidId(sessionId) && (isAdmin() || existing().ownerId == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || existing().ownerId == request.auth.uid);
+
+      allow create: if isVerified() &&
+        isValidId(sessionId) &&
+        isValidSshxSession(incoming()) &&
+        incoming().id == sessionId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().status == 'active' &&
+        isValidTimestampCreate(incoming().createdAt) &&
+        isValidTimestampCreate(incoming().updatedAt) &&
+        exists(/databases/$(database)/documents/vps_instances/$(incoming().vpsId)) &&
+        (
+          isAdmin() ||
+          get(/databases/$(database)/documents/vps_instances/$(incoming().vpsId)).data.ownerId == request.auth.uid
+        );
+
+      allow update: if isVerified() &&
+        isValidId(sessionId) &&
+        isValidSshxSession(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().vpsId == existing().vpsId &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestampUpdate(incoming().updatedAt) &&
+        (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid &&
+            existing().status != 'closed' &&
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['accessMode', 'shareToken', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['workingDir', 'commandCount', 'updatedAt'])
+            )
+          )
+        );
+
+      allow delete: if isVerified() && isValidId(sessionId) && (isAdmin() || existing().ownerId == request.auth.uid);
+
+      // Master Gate Subcollection: /commands/{cmdId}
+      match /commands/{cmdId} {
+        allow get: if isSignedIn() && isValidId(sessionId) && isValidId(cmdId) && (
+          isAdmin() ||
+          get(/databases/$(database)/documents/sshx_sessions/$(sessionId)).data.ownerId == request.auth.uid
+        );
+        allow list: if isSignedIn() && (
+          isAdmin() ||
+          get(/databases/$(database)/documents/sshx_sessions/$(sessionId)).data.ownerId == request.auth.uid
+        );
+
+        allow create: if isVerified() &&
+          isValidId(sessionId) &&
+          isValidId(cmdId) &&
+          isValidSshxCommand(incoming()) &&
+          incoming().cmdId == cmdId &&
+          incoming().sessionId == sessionId &&
+          incoming().ownerId == request.auth.uid &&
+          isValidTimestampCreate(incoming().createdAt) &&
+          exists(/databases/$(database)/documents/sshx_sessions/$(sessionId)) &&
+          get(/databases/$(database)/documents/sshx_sessions/$(sessionId)).data.status == 'active' &&
+          (
+            isAdmin() ||
+            get(/databases/$(database)/documents/sshx_sessions/$(sessionId)).data.ownerId == request.auth.uid
+          );
+
+        allow update: if false;
+        allow delete: if isAdmin() && isValidId(sessionId) && isValidId(cmdId);
+      }
+    }
+
+    // ---------- /audit_logs/{logId} (Append-Only Ledger) ----------
+    match /audit_logs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && (isAdmin() || existing().actorId == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || existing().actorId == request.auth.uid);
+
+      allow create: if isVerified() &&
+        isValidId(logId) &&
+        isValidAuditLog(incoming()) &&
+        incoming().id == logId &&
+        incoming().actorId == request.auth.uid &&
+        incoming().actorEmail == request.auth.token.email &&
+        isValidTimestampCreate(incoming().createdAt);
+
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

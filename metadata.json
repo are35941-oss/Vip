@@ -1,0 +1,6 @@
+{
+  "name": "Rackline Cloud",
+  "description": "Dedicated 64 GB RAM, 32 vCore, 500 GB NVMe VPS provisioning platform with built-in sshx web terminal, automated deployment dashboard, and role-based user management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,475 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Authenticated user account and RBAC role record. Contains PII (email) and must only be readable by owner or admin.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "engineer", "viewer"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "suspended"]
+        },
+        "team": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "vpsQuota": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "photoURL", "role", "status", "team", "vpsQuota", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "Admin Record",
+      "description": "Trusted marker document designating platform administrators.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "grantedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "grantedBy", "createdAt"]
+    },
+    "VpsInstance": {
+      "title": "VPS Instance",
+      "description": "Provisioned dedicated virtual server node with 64 GB RAM, 32 vCores, and 500 GB NVMe storage.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "hostname": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9][a-z0-9\\-]{1,62}[a-z0-9]$"
+        },
+        "region": {
+          "type": "string",
+          "enum": ["ap-south-1", "ap-southeast-1", "eu-central-1", "us-east-1", "us-west-2"]
+        },
+        "osImage": {
+          "type": "string",
+          "enum": ["ubuntu-24.04-lts", "debian-12-bookworm", "rocky-9-enterprise", "alpine-3.20-virt"]
+        },
+        "ramGb": {
+          "type": "number"
+        },
+        "vCores": {
+          "type": "number"
+        },
+        "diskGb": {
+          "type": "number"
+        },
+        "ipv4": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 45
+        },
+        "ipv6": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "status": {
+          "type": "string",
+          "enum": ["provisioning", "running", "stopped", "restarting", "terminated"]
+        },
+        "sshxEnabled": {
+          "type": "boolean"
+        },
+        "sshxSessionId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "sshxReadOnly": {
+          "type": "boolean"
+        },
+        "sshKeyFingerprint": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "cpuUsagePct": {
+          "type": "number"
+        },
+        "ramUsedGb": {
+          "type": "number"
+        },
+        "diskUsedGb": {
+          "type": "number"
+        },
+        "autoBackups": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id", "ownerId", "ownerEmail", "hostname", "region", "osImage",
+        "ramGb", "vCores", "diskGb", "ipv4", "ipv6", "status",
+        "sshxEnabled", "sshxSessionId", "sshxReadOnly", "sshKeyFingerprint",
+        "cpuUsagePct", "ramUsedGb", "diskUsedGb", "autoBackups",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "Deployment": {
+      "title": "Automated Deployment",
+      "description": "Automated build and deployment pipeline target attached to a VPS instance.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "vpsId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "appName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60,
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_\\-\\.]*$"
+        },
+        "repoUrl": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 300
+        },
+        "branch": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "stack": {
+          "type": "string",
+          "enum": ["docker", "nextjs", "nodejs", "python", "go", "static"]
+        },
+        "domain": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "port": {
+          "type": "number"
+        },
+        "envKeys": {
+          "type": "array"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["queued", "building", "deployed", "failed", "rolled_back"]
+        },
+        "commitSha": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 40
+        },
+        "buildDurationSec": {
+          "type": "number"
+        },
+        "logSummary": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "autoDeployOnPush": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id", "vpsId", "ownerId", "appName", "repoUrl", "branch", "stack",
+        "domain", "port", "envKeys", "status", "commitSha", "buildDurationSec",
+        "logSummary", "autoDeployOnPush", "createdAt", "updatedAt"
+      ]
+    },
+    "SshxSession": {
+      "title": "sshx Terminal Session",
+      "description": "Collaborative browser terminal session linked to a dedicated VPS node.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "vpsId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "shareToken": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accessMode": {
+          "type": "string",
+          "enum": ["read-only", "read-write"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "closed"]
+        },
+        "workingDir": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "commandCount": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id", "vpsId", "ownerId", "title", "shareToken", "accessMode",
+        "status", "workingDir", "commandCount", "createdAt", "updatedAt"
+      ]
+    },
+    "SshxCommand": {
+      "title": "sshx Command Entry",
+      "description": "Submitted command history item stored inside an sshx session subcollection.",
+      "type": "object",
+      "properties": {
+        "cmdId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "command": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "output": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "exitCode": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["cmdId", "sessionId", "ownerId", "command", "output", "exitCode", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "Audit Log Entry",
+      "description": "Immutable operational audit event recorded for provisioning, deployment, sshx, and user-management changes.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "vps_create",
+            "vps_start",
+            "vps_stop",
+            "vps_restart",
+            "vps_terminate",
+            "deploy_trigger",
+            "deploy_rollback",
+            "sshx_open",
+            "sshx_close",
+            "sshx_share",
+            "user_role_update",
+            "user_status_update",
+            "user_quota_update"
+          ]
+        },
+        "targetType": {
+          "type": "string",
+          "enum": ["vps", "deployment", "sshx", "user"]
+        },
+        "targetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "actorId", "actorEmail", "action", "targetType", "targetId", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profiles containing email and RBAC role/quota state."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted administrator marker documents for RBAC checks."
+    },
+    "/vps_instances/{vpsId}": {
+      "schema": { "$ref": "#/entities/VpsInstance" },
+      "description": "Dedicated 64 GB RAM / 32 vCore / 500 GB NVMe VPS nodes."
+    },
+    "/deployments/{deployId}": {
+      "schema": { "$ref": "#/entities/Deployment" },
+      "description": "Automated deployment pipelines targeting user VPS instances."
+    },
+    "/sshx_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/SshxSession" },
+      "description": "Built-in sshx browser terminal sessions linked to VPS nodes."
+    },
+    "/sshx_sessions/{sessionId}/commands/{cmdId}": {
+      "schema": { "$ref": "#/entities/SshxCommand" },
+      "description": "Immutable command history entries belonging to an sshx session."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only operational audit logs for security and team visibility."
+    }
+  }
+}
