@@ -45,7 +45,9 @@ export interface RuntimeInfo {
   nodeVersion: string;
   availableTools: string[];
   sshxInstalled: boolean;
+  canLaunchNativeSshx: boolean;
   fullShellEnabled: boolean;
+  pinggyReady: boolean;
   workspacesDir: string;
 }
 
@@ -311,7 +313,9 @@ async function runHostBin(bin: string, args: string[], cwd?: string): Promise<{ 
 
 export async function getHostRuntimeInfo(options?: {
   sshxInstalled?: boolean;
+  canLaunchNativeSshx?: boolean;
   fullShellEnabled?: boolean;
+  pinggyReady?: boolean;
   workspacesDir?: string;
 }): Promise<RuntimeInfo> {
   const availableTools: string[] = [];
@@ -354,7 +358,9 @@ export async function getHostRuntimeInfo(options?: {
     nodeVersion: process.version,
     availableTools,
     sshxInstalled: options?.sshxInstalled ?? availableTools.includes('sshx'),
+    canLaunchNativeSshx: options?.canLaunchNativeSshx ?? false,
     fullShellEnabled: options?.fullShellEnabled ?? false,
+    pinggyReady: options?.pinggyReady ?? true,
     workspacesDir: options?.workspacesDir ?? './workspaces',
   };
 }

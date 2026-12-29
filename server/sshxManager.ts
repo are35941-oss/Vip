@@ -1,5 +1,10 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
 
 export interface NativeSshxProcess {
   id: string;
@@ -14,10 +19,17 @@ export interface NativeSshxProcess {
 
 const nativeSessions = new Map<string, NativeSshxProcess>();
 
-const SSHX_URL_REGEX = /https:\/\/sshx\.io\/s\/[a-zA-Z0-9_#\-]+/;
+const INSTALL_BIN_DIR = '/tmp/rackline-bin';
+const ANSI_REGEX = /\x1b\[[0-9;?]*[a-zA-Z]/g;
+const SSHX_URL_REGEX = /https:\/\/sshx\.io\/s\/[a-zA-Z0-9_#,\-]+/;
 
 export function findSshxBinary(): string | null {
-  const candidates = ['/usr/local/bin/sshx', '/usr/bin/sshx'];
+  const candidates = [
+    '/usr/local/bin/sshx',
+    '/usr/bin/sshx',
+    path.join(INSTALL_BIN_DIR, 'sshx'),
+    path.join(process.cwd(), 'bin', 'sshx'),
+  ];
   for (const bin of candidates) {
     if (fs.existsSync(bin)) return bin;
   }
@@ -28,6 +40,41 @@ export function findSshxBinary(): string | null {
     if (fs.existsSync(candidate)) return candidate;
   }
   return null;
+}
+
+export async function ensureSshxBinary(): Promise<string> {
+  const existing = findSshxBinary();
+  if (existing) return existing;
+
+  if (os.platform() !== 'linux') {
+    throw new Error('Automatic sshx binary installation is only supported on Linux hosts.');
+  }
+
+  const machine = os.arch();
+  const arch = machine === 'arm64' ? 'aarch64' : machine === 'x64' ? 'x86_64' : null;
+  if (!arch) {
+    throw new Error(`Unsupported CPU architecture for sshx: ${machine}`);
+  }
+
+  fs.mkdirSync(INSTALL_BIN_DIR, { recursive: true });
+  const targetBin = path.join(INSTALL_BIN_DIR, 'sshx');
+  const tmpTar = path.join(INSTALL_BIN_DIR, `sshx-${Date.now()}.tar.gz`);
+  const url = `https://s3.amazonaws.com/sshx/sshx-${arch}-unknown-linux-musl.tar.gz`;
+
+  try {
+    await execFileAsync('curl', ['-fsSL', url, '-o', tmpTar], { timeout: 25000 });
+    await execFileAsync('tar', ['-xzf', tmpTar, '-C', INSTALL_BIN_DIR], { timeout: 10000 });
+    fs.chmodSync(targetBin, 0o755);
+  } finally {
+    if (fs.existsSync(tmpTar)) {
+      fs.unlinkSync(tmpTar);
+    }
+  }
+
+  if (!fs.existsSync(targetBin)) {
+    throw new Error('Downloaded sshx archive but binary was not found.');
+  }
+  return targetBin;
 }
 
 export function getNativeSshxStatus(vpsId: string, ownerId: string) {
@@ -57,25 +104,31 @@ export async function startNativeSshx(params: {
     return existing;
   }
 
-  const bin = findSshxBinary();
-  if (!bin) {
-    throw new Error(
-      'Native sshx binary is not installed on this host. Deploy using the included Dockerfile on Railway to install real sshx automatically.',
-    );
-  }
+  const bin = await ensureSshxBinary();
 
   // Strip application secrets before launching an interactive shell session
-  const child = spawn(bin, [], {
-    cwd: params.workspaceRoot,
-    shell: false,
-    env: {
-      PATH: process.env.PATH || '/usr/local/bin:/usr/bin:/bin',
-      HOME: params.workspaceRoot,
-      TERM: 'xterm-256color',
-      LANG: 'C.UTF-8',
-      SHELL: '/bin/bash',
-    },
-  });
+  const cleanEnv = {
+    PATH: `${INSTALL_BIN_DIR}:${process.env.PATH || '/usr/local/bin:/usr/bin:/bin'}`,
+    HOME: params.workspaceRoot,
+    TERM: 'xterm-256color',
+    LANG: 'C.UTF-8',
+    SHELL: '/bin/bash',
+    NO_COLOR: '1',
+  };
+
+  // Use script PTY wrapper when available so sshx immediately prints and flushes its live URL
+  const useScriptPty = fs.existsSync('/usr/bin/script');
+  const child = useScriptPty
+    ? spawn('/usr/bin/script', ['-qec', bin, '/dev/null'], {
+        cwd: params.workspaceRoot,
+        shell: false,
+        env: cleanEnv,
+      })
+    : spawn(bin, [], {
+        cwd: params.workspaceRoot,
+        shell: false,
+        env: cleanEnv,
+      });
 
   const record: NativeSshxProcess = {
     id: params.id,
@@ -90,10 +143,10 @@ export async function startNativeSshx(params: {
   nativeSessions.set(params.id, record);
 
   const parseChunk = (buf: Buffer) => {
-    const text = buf.toString('utf8');
-    const match = text.match(SSHX_URL_REGEX);
+    const cleanText = buf.toString('utf8').replace(ANSI_REGEX, '');
+    const match = cleanText.match(SSHX_URL_REGEX);
     if (match && !record.url) {
-      record.url = match[0];
+      record.url = match[0].replace(/[.,;]+$/, '');
       record.status = 'running';
     }
   };
@@ -101,7 +154,7 @@ export async function startNativeSshx(params: {
   child.stdout?.on('data', parseChunk);
   child.stderr?.on('data', (buf: Buffer) => {
     parseChunk(buf);
-    const msg = buf.toString('utf8').trim();
+    const msg = buf.toString('utf8').replace(ANSI_REGEX, '').trim();
     if (msg && !record.url) {
       record.lastError = msg.slice(0, 240);
     }
@@ -117,11 +170,16 @@ export async function startNativeSshx(params: {
     record.lastError = err.message;
   });
 
-  // Wait up to 8 seconds for sshx to print its live session URL
+  // Wait up to 12 seconds for sshx to print its live session URL
   await new Promise<void>((resolve) => {
     const started = Date.now();
     const timer = setInterval(() => {
-      if (record.url || record.status === 'stopped' || record.status === 'error' || Date.now() - started > 8000) {
+      if (
+        record.url ||
+        record.status === 'stopped' ||
+        record.status === 'error' ||
+        Date.now() - started > 12000
+      ) {
         clearInterval(timer);
         resolve();
       }

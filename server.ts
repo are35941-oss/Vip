@@ -23,6 +23,12 @@ import {
   stopAllNativeSshx,
   stopNativeSshx,
 } from './server/sshxManager.js';
+import {
+  getPinggyStatus,
+  startPinggyTunnel,
+  stopAllPinggyTunnels,
+  stopPinggyTunnel,
+} from './server/pinggyManager.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -79,6 +85,12 @@ interface AuthedRequest extends Request {
 
 function isFullShellAllowedFor(user: { email: string; emailVerified: boolean }): boolean {
   return FULL_SHELL_ENV && user.emailVerified && user.email.toLowerCase() === ADMIN_EMAIL;
+}
+
+function isNativeSshxAllowedFor(user: { email: string; emailVerified: boolean }): boolean {
+  if (!user.emailVerified) return false;
+  if (user.email.toLowerCase() === ADMIN_EMAIL) return true;
+  return process.env.ALLOW_PUBLIC_SSHX === 'true';
 }
 
 async function requireAuth(req: AuthedRequest, res: Response, next: () => void) {
@@ -144,7 +156,9 @@ async function startServer() {
     try {
       const info = await getHostRuntimeInfo({
         sshxInstalled: Boolean(findSshxBinary()),
+        canLaunchNativeSshx: req.user ? isNativeSshxAllowedFor(req.user) : false,
         fullShellEnabled: req.user ? isFullShellAllowedFor(req.user) : false,
+        pinggyReady: Boolean(req.user?.emailVerified),
         workspacesDir: WORKSPACES_BASE,
       });
       res.json(info);
@@ -234,9 +248,10 @@ async function startServer() {
 
   app.post('/api/sshx/native/start', requireAuth, async (req: AuthedRequest, res) => {
     const user = req.user!;
-    if (!isFullShellAllowedFor(user)) {
+    if (!isNativeSshxAllowedFor(user)) {
       res.status(403).json({
-        error: 'Native sshx binary spawning requires ENABLE_FULL_SHELL=true and the verified ADMIN_EMAIL on Railway.',
+        error:
+          'Native sshx.io host sessions are restricted to the verified ADMIN_EMAIL (or set ALLOW_PUBLIC_SSHX=true). You can still launch a Pinggy SSH tunnel or web relay.',
       });
       return;
     }
@@ -276,6 +291,63 @@ async function startServer() {
   app.delete('/api/sshx/native/:id', requireAuth, (req: AuthedRequest, res) => {
     const user = req.user!;
     const stopped = stopNativeSshx(req.params.id, user.uid);
+    res.json({ ok: stopped });
+  });
+
+  // Real Pinggy TCP SSH Tunnel lifecycle (exposes real tcp://...a.free.pinggy.online:<port> SSH hostname)
+  app.get('/api/pinggy/:vpsId', requireAuth, (req: AuthedRequest, res) => {
+    const user = req.user!;
+    const session = getPinggyStatus(req.params.vpsId, user.uid);
+    res.json({ session });
+  });
+
+  app.post('/api/pinggy/start', requireAuth, async (req: AuthedRequest, res) => {
+    const user = req.user!;
+    if (!user.emailVerified) {
+      res.status(403).json({ error: 'Verify your email address before opening a Pinggy SSH tunnel.' });
+      return;
+    }
+
+    const { vpsId, hostname, region, osImage, pinggyToken } = req.body as {
+      vpsId?: string;
+      hostname?: string;
+      region?: string;
+      osImage?: string;
+      pinggyToken?: string;
+    };
+    if (!vpsId || typeof vpsId !== 'string') {
+      res.status(400).json({ error: 'vpsId is required.' });
+      return;
+    }
+
+    try {
+      const safeHost = sanitizeSegment(hostname || vpsId);
+      const safeRegion = sanitizeSegment(region || 'ap-south-1');
+      const safeOs = sanitizeSegment(osImage || 'ubuntu-24.04-lts');
+      const workspaceRoot = getWorkspacePath(user.uid, vpsId);
+      ensureWorkspaceDir(workspaceRoot, safeHost, safeRegion, safeOs);
+
+      const id = `pgy-${crypto.randomBytes(8).toString('hex')}`;
+      const session = await startPinggyTunnel({
+        id,
+        vpsId,
+        ownerId: user.uid,
+        hostname: safeHost,
+        region: safeRegion,
+        osImage: safeOs,
+        workspaceRoot,
+        fullShellAllowed: isFullShellAllowedFor(user),
+        pinggyToken: typeof pinggyToken === 'string' ? pinggyToken.trim() : undefined,
+      });
+      res.json(session);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to start Pinggy SSH tunnel.' });
+    }
+  });
+
+  app.delete('/api/pinggy/:id', requireAuth, (req: AuthedRequest, res) => {
+    const user = req.user!;
+    const stopped = stopPinggyTunnel(req.params.id, user.uid);
     res.json({ ok: stopped });
   });
 
@@ -604,6 +676,7 @@ async function startServer() {
 
   const shutdown = () => {
     stopAllNativeSshx();
+    stopAllPinggyTunnels();
     server.close(() => process.exit(0));
   };
   process.on('SIGTERM', shutdown);

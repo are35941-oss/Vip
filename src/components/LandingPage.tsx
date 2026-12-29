@@ -1,8 +1,10 @@
 import { ArrowRight, Check, Lock, Server, ShieldCheck, Terminal, Users } from 'lucide-react';
 import { FLAGSHIP_VPS_SPEC } from '../lib/types';
+import type { AuthModalMode } from './AuthModal';
 
 interface LandingPageProps {
-  onSignIn: () => void;
+  onOpenAuth: (mode: AuthModalMode) => void;
+  onGoogleSignIn: () => void;
   authLoading: boolean;
   authError: string | null;
 }
@@ -29,7 +31,7 @@ const REGION_LIST = [
   { code: 'us-west-2', city: 'Oregon', latency: '194 ms' },
 ];
 
-export function LandingPage({ onSignIn, authLoading, authError }: LandingPageProps) {
+export function LandingPage({ onOpenAuth, onGoogleSignIn, authLoading, authError }: LandingPageProps) {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 overflow-x-clip">
       {/* Top Bar Contract: [Brand wordmark] — [4 nav links] — [1 primary action] */}
@@ -59,11 +61,11 @@ export function LandingPage({ onSignIn, authLoading, authError }: LandingPagePro
 
           <button
             type="button"
-            onClick={onSignIn}
+            onClick={() => onOpenAuth('login')}
             disabled={authLoading}
             className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
           >
-            {authLoading ? 'Signing in...' : 'Sign in'}
+            Sign in
           </button>
         </div>
       </header>
@@ -89,22 +91,32 @@ export function LandingPage({ onSignIn, authLoading, authError }: LandingPagePro
                 management.
               </p>
 
-              <div className="flex flex-wrap items-center gap-4">
+              <div className="flex flex-wrap items-center gap-3">
                 <button
                   type="button"
-                  onClick={onSignIn}
+                  onClick={() => onOpenAuth('register')}
                   disabled={authLoading}
                   className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
                 >
-                  Continue with Google
+                  Create account
                   <ArrowRight className="w-4 h-4" />
                 </button>
-                <a
-                  href="#hardware"
-                  className="px-5 py-3 text-sm font-medium text-slate-700 hover:text-slate-900 border border-slate-300 hover:border-slate-400 bg-white rounded-lg transition-colors whitespace-nowrap shrink-0"
+                <button
+                  type="button"
+                  onClick={() => onOpenAuth('login')}
+                  disabled={authLoading}
+                  className="px-5 py-3 text-sm font-semibold text-slate-900 bg-white border border-slate-300 hover:border-slate-400 hover:bg-slate-50 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0"
                 >
-                  Inspect specifications
-                </a>
+                  Sign in with email
+                </button>
+                <button
+                  type="button"
+                  onClick={onGoogleSignIn}
+                  disabled={authLoading}
+                  className="px-4 py-3 text-sm font-medium text-slate-600 hover:text-slate-900 underline underline-offset-4 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
+                >
+                  {authLoading ? 'Connecting...' : 'or Google'}
+                </button>
               </div>
 
               {authError && (
@@ -114,7 +126,7 @@ export function LandingPage({ onSignIn, authLoading, authError }: LandingPagePro
               )}
 
               <p className="mt-6 text-xs text-slate-500">
-                Verified Google Sign-In · Role-based permissions · Audit trail on every action
+                Email & Password or Google Sign-In · Role-based permissions · Audit trail on every action
               </p>
             </div>
 
@@ -354,12 +366,12 @@ Share URL: <this-app-origin>/?sshx=<session-token>`}</pre>
                 </p>
                 <button
                   type="button"
-                  onClick={onSignIn}
+                  onClick={() => onOpenAuth('login')}
                   disabled={authLoading}
                   className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
                 >
                   <Users className="w-4 h-4" />
-                  Launch Console with Google
+                  Sign in or register
                 </button>
               </div>
 

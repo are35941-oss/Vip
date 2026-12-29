@@ -2,6 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Copy,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  Globe,
   KeyRound,
   Lock,
   Plus,
@@ -25,12 +29,16 @@ import {
   execRemoteCli,
   fetchHostRuntimeInfo,
   getNativeSshx,
+  getPinggyTunnel,
   registerSshxRelay,
   startNativeSshxApi,
+  startPinggyTunnelApi,
   stopNativeSshxApi,
+  stopPinggyTunnelApi,
   updateSshxRelay,
   type HostRuntimeInfo,
   type NativeSshxSession,
+  type PinggyTunnelSession,
 } from '../lib/cliApi';
 import { listSshxCommands, recordSshxCommand } from '../lib/db';
 
@@ -115,6 +123,10 @@ export function SshxTerminalView({
   const [viewerCount, setViewerCount] = useState(1);
   const [nativeSession, setNativeSession] = useState<NativeSshxSession | null>(null);
   const [startingNative, setStartingNative] = useState(false);
+  const [pinggySession, setPinggySession] = useState<PinggyTunnelSession | null>(null);
+  const [startingPinggy, setStartingPinggy] = useState(false);
+  const [pinggyTokenInput, setPinggyTokenInput] = useState('');
+  const [showSshPass, setShowSshPass] = useState(false);
 
   const terminalScrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -136,6 +148,7 @@ export function SshxTerminalView({
   useEffect(() => {
     if (!activeVps) {
       setNativeSession(null);
+      setPinggySession(null);
       return;
     }
     let mounted = true;
@@ -145,6 +158,13 @@ export function SshxTerminalView({
       })
       .catch(() => {
         if (mounted) setNativeSession(null);
+      });
+    getPinggyTunnel(activeVps.id)
+      .then((session) => {
+        if (mounted) setPinggySession(session);
+      })
+      .catch(() => {
+        if (mounted) setPinggySession(null);
       });
     return () => {
       mounted = false;
@@ -523,71 +543,253 @@ export function SshxTerminalView({
         </div>
       </div>
 
-      {/* Native sshx Binary Status (Railway Dockerfile integration) */}
-      <div className="bg-white border border-slate-200 rounded-xl px-5 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="text-xs text-slate-600 space-y-0.5 min-w-0">
-          <p className="font-medium text-slate-900">
-            Official sshx binary:{' '}
-            <span className={runtimeInfo?.sshxInstalled ? 'text-green-700' : 'text-amber-700'}>
-              {runtimeInfo?.sshxInstalled ? 'Installed (ready for live sshx.io PTY)' : 'Not present on this host (auto-installed by Railway Dockerfile)'}
+      {/* Real External Access: Official sshx.io Link + Pinggy SSH Hostname */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* Card 1: Real sshx.io Web Link */}
+        <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4">
+          <div className="space-y-1.5 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+                <Globe className="w-4 h-4 text-blue-600 shrink-0" />
+                Real sshx.io Session Link
+              </span>
+              <span
+                className={`text-xs font-mono ${
+                  nativeSession?.url
+                    ? 'text-green-700'
+                    : runtimeInfo?.sshxInstalled
+                    ? 'text-slate-600'
+                    : 'text-amber-700'
+                }`}
+              >
+                {nativeSession?.url
+                  ? 'Live on sshx.io'
+                  : runtimeInfo?.sshxInstalled
+                  ? 'Binary installed'
+                  : 'Auto-installs on launch'}
+              </span>
+            </div>
+            <p className="text-xs text-slate-500">
+              Spawns the official <span className="font-mono text-slate-700">sshx</span> binary attached to{' '}
+              <span className="font-mono text-slate-700">{activeVps?.hostname}</span> and generates a real{' '}
+              <span className="font-mono text-slate-700">https://sshx.io/s/...</span> URL.
+            </p>
+
+            {nativeSession?.url && (
+              <div className="mt-2 p-2.5 bg-slate-50 border border-slate-200 rounded-lg flex items-center justify-between gap-2">
+                <a
+                  href={nativeSession.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-xs font-mono text-blue-700 hover:underline truncate inline-flex items-center gap-1"
+                >
+                  {nativeSession.url}
+                  <ExternalLink className="w-3 h-3 shrink-0" />
+                </a>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await navigator.clipboard.writeText(nativeSession.url!);
+                    notify('Copied real sshx.io URL');
+                  }}
+                  className="px-2 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded whitespace-nowrap shrink-0"
+                >
+                  Copy URL
+                </button>
+              </div>
+            )}
+
+            {nativeSession?.lastError && !nativeSession.url && (
+              <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-2">
+                {nativeSession.lastError}
+              </p>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between gap-3 pt-1">
+            <span className="text-[11px] font-mono text-slate-400 truncate">
+              {runtimeInfo?.canLaunchNativeSshx
+                ? 'Ready for admin host PTY'
+                : 'Admin email required for host sshx'}
             </span>
-          </p>
-          {nativeSession?.url ? (
-            <p className="font-mono text-blue-700 truncate">
-              Live URL:{' '}
-              <a href={nativeSession.url} target="_blank" rel="noreferrer" className="underline">
-                {nativeSession.url}
-              </a>
-            </p>
-          ) : (
-            <p className="text-slate-500">
-              Storage: <span className="font-mono">{runtimeInfo?.workspacesDir || './workspaces'}</span> · Full bash:{' '}
-              <span className="font-mono">{runtimeInfo?.fullShellEnabled ? 'enabled' : 'sandbox (set ENABLE_FULL_SHELL=true on Railway)'}</span>
-            </p>
-          )}
+            {nativeSession ? (
+              <button
+                type="button"
+                onClick={async () => {
+                  await stopNativeSshxApi(nativeSession.id);
+                  setNativeSession(null);
+                  notify('Stopped sshx.io tunnel');
+                }}
+                className="px-3 py-1.5 text-xs font-medium text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg whitespace-nowrap shrink-0"
+              >
+                Stop sshx.io
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={!runtimeInfo?.canLaunchNativeSshx || startingNative || !activeVps}
+                onClick={async () => {
+                  if (!activeVps) return;
+                  setStartingNative(true);
+                  try {
+                    const res = await startNativeSshxApi({
+                      vpsId: activeVps.id,
+                      hostname: activeVps.hostname,
+                      region: activeVps.region,
+                      osImage: activeVps.osImage,
+                    });
+                    setNativeSession(res);
+                    if (res.url) {
+                      notify('Real sshx.io session launched!');
+                    } else {
+                      notify(res.lastError || 'sshx started without returning a URL yet.', 'error');
+                    }
+                  } catch (err) {
+                    notify(err instanceof Error ? err.message : 'Unable to start native sshx.', 'error');
+                  } finally {
+                    setStartingNative(false);
+                  }
+                }}
+                className="px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 disabled:cursor-not-allowed rounded-lg whitespace-nowrap shrink-0"
+              >
+                {startingNative ? 'Launching sshx.io...' : 'Launch real sshx.io'}
+              </button>
+            )}
+          </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          {nativeSession ? (
-            <button
-              type="button"
-              onClick={async () => {
-                await stopNativeSshxApi(nativeSession.id);
-                setNativeSession(null);
-                notify('Stopped native sshx process');
-              }}
-              className="px-3 py-1.5 text-xs font-medium text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg whitespace-nowrap"
-            >
-              Stop sshx binary
-            </button>
-          ) : (
-            <button
-              type="button"
-              disabled={!runtimeInfo?.sshxInstalled || !runtimeInfo?.fullShellEnabled || startingNative || !activeVps}
-              onClick={async () => {
-                if (!activeVps) return;
-                setStartingNative(true);
-                try {
-                  const res = await startNativeSshxApi({
-                    vpsId: activeVps.id,
-                    hostname: activeVps.hostname,
-                    region: activeVps.region,
-                    osImage: activeVps.osImage,
-                  });
-                  setNativeSession(res);
-                  if (res.url) notify('Official sshx session launched!');
-                  else notify(res.lastError || 'sshx started without returning a URL yet.', 'error');
-                } catch (err) {
-                  notify(err instanceof Error ? err.message : 'Unable to start native sshx.', 'error');
-                } finally {
-                  setStartingNative(false);
-                }
-              }}
-              className="px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 disabled:cursor-not-allowed rounded-lg whitespace-nowrap"
-            >
-              {startingNative ? 'Launching sshx...' : 'Launch native sshx.io'}
-            </button>
-          )}
+        {/* Card 2: Real Pinggy SSH Hostname */}
+        <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4">
+          <div className="space-y-2 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+                <TerminalIcon className="w-4 h-4 text-blue-600 shrink-0" />
+                Real Pinggy SSH Hostname
+              </span>
+              <span
+                className={`text-xs font-mono ${
+                  pinggySession?.sshCommand ? 'text-green-700' : 'text-slate-500'
+                }`}
+              >
+                {pinggySession?.sshCommand ? `Port ${pinggySession.sshPort}` : 'a.pinggy.io:443'}
+              </span>
+            </div>
+            <p className="text-xs text-slate-500">
+              Opens a real public TCP tunnel via Pinggy so you can connect with standard{' '}
+              <span className="font-mono text-slate-700">ssh</span> from any terminal or VS Code Remote-SSH.
+            </p>
+
+            {pinggySession?.sshCommand ? (
+              <div className="space-y-2 mt-1">
+                <div className="p-2.5 bg-slate-900 text-slate-100 rounded-lg flex items-center justify-between gap-2">
+                  <code className="text-xs font-mono truncate">{pinggySession.sshCommand}</code>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(pinggySession.sshCommand!);
+                      notify('Copied Pinggy SSH command');
+                    }}
+                    className="px-2 py-1 text-[11px] font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 rounded whitespace-nowrap shrink-0"
+                  >
+                    Copy SSH
+                  </button>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-slate-500">One-time password:</span>
+                    <code className="font-mono text-slate-900 font-semibold">
+                      {showSshPass ? pinggySession.sshPassword : '••••••••••••'}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => setShowSshPass((v) => !v)}
+                      className="text-slate-400 hover:text-slate-700 p-0.5"
+                      aria-label={showSshPass ? 'Hide password' : 'Show password'}
+                    >
+                      {showSshPass ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(pinggySession.sshPassword);
+                      notify('Copied one-time SSH password');
+                    }}
+                    className="text-blue-700 hover:underline font-medium whitespace-nowrap"
+                  >
+                    Copy password
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="pt-1">
+                <input
+                  type="text"
+                  value={pinggyTokenInput}
+                  onChange={(e) => setPinggyTokenInput(e.target.value)}
+                  placeholder="Optional Pinggy token (leave blank for free tunnel)"
+                  className="w-full px-3 py-1.5 text-xs font-mono bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/30"
+                />
+              </div>
+            )}
+
+            {pinggySession?.lastError && !pinggySession.sshCommand && (
+              <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-2">
+                {pinggySession.lastError}
+              </p>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between gap-3 pt-1">
+            <span className="text-[11px] font-mono text-slate-400 truncate">
+              {runtimeInfo?.fullShellEnabled ? 'Shell: /bin/bash PTY' : 'Shell: confined sandbox SSH'}
+            </span>
+            {pinggySession ? (
+              <button
+                type="button"
+                onClick={async () => {
+                  await stopPinggyTunnelApi(pinggySession.id);
+                  setPinggySession(null);
+                  setShowSshPass(false);
+                  notify('Stopped Pinggy SSH tunnel');
+                }}
+                className="px-3 py-1.5 text-xs font-medium text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg whitespace-nowrap shrink-0"
+              >
+                Stop Pinggy SSH
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={startingPinggy || !activeVps}
+                onClick={async () => {
+                  if (!activeVps) return;
+                  setStartingPinggy(true);
+                  try {
+                    const res = await startPinggyTunnelApi({
+                      vpsId: activeVps.id,
+                      hostname: activeVps.hostname,
+                      region: activeVps.region,
+                      osImage: activeVps.osImage,
+                      pinggyToken: pinggyTokenInput.trim() || undefined,
+                    });
+                    setPinggySession(res);
+                    if (res.sshCommand) {
+                      notify(`Pinggy SSH live at ${res.sshHost}:${res.sshPort}`);
+                    } else {
+                      notify(res.lastError || 'Pinggy tunnel did not return a hostname yet.', 'error');
+                    }
+                  } catch (err) {
+                    notify(err instanceof Error ? err.message : 'Unable to launch Pinggy SSH.', 'error');
+                  } finally {
+                    setStartingPinggy(false);
+                  }
+                }}
+                className="px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed rounded-lg whitespace-nowrap shrink-0"
+              >
+                {startingPinggy ? 'Connecting Pinggy...' : 'Start Pinggy SSH'}
+              </button>
+            )}
+          </div>
         </div>
       </div>
 

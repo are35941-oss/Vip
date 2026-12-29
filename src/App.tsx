@@ -1,9 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  onAuthStateChanged,
+  sendEmailVerification,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import {
   LayoutDashboard,
   LogOut,
+  MailCheck,
   Menu,
+  RefreshCw,
   Rocket,
   Server,
   Terminal,
@@ -50,6 +58,7 @@ import {
 import { generateCommitSha } from './lib/validation';
 import { syncDeploymentToWorkspace } from './lib/cliApi';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { AuthModal, type AuthModalMode } from './components/AuthModal';
 import { LandingPage } from './components/LandingPage';
 import { OverviewView } from './components/OverviewView';
 import { VpsManagerView } from './components/VpsManagerView';
@@ -80,6 +89,11 @@ export default function App() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<AuthModalMode>('login');
+  const [verifyingEmail, setVerifyingEmail] = useState(false);
+  const [resendingEmail, setResendingEmail] = useState(false);
+  const [verificationMsg, setVerificationMsg] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -139,6 +153,14 @@ export default function App() {
         setSshxSessions([]);
         setUsersList([]);
         setAuditLogs([]);
+        setVerificationMsg(null);
+        setAuthReady(true);
+        return;
+      }
+
+      if (!user.emailVerified) {
+        setProfile(null);
+        setIsAdmin(false);
         setAuthReady(true);
         return;
       }
@@ -162,22 +184,87 @@ export default function App() {
   }, [activeTab]);
 
   useEffect(() => {
-    const locked = mobileMenuOpen || showVpsModal || showDeployModal;
+    const locked = mobileMenuOpen || showVpsModal || showDeployModal || authModalOpen;
     document.body.style.overflow = locked ? 'hidden' : '';
     return () => {
       document.body.style.overflow = '';
     };
-  }, [mobileMenuOpen, showVpsModal, showDeployModal]);
+  }, [mobileMenuOpen, showVpsModal, showDeployModal, authModalOpen]);
 
   const handleSignIn = async () => {
     setAuthError(null);
     setAuthLoading(true);
     try {
       await signInWithPopup(auth, googleProvider);
+      setAuthModalOpen(false);
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Google sign-in was canceled or blocked.');
     } finally {
       setAuthLoading(false);
+    }
+  };
+
+  const handleRefreshVerification = useCallback(
+    async (silent = false) => {
+      const current = auth.currentUser;
+      if (!current) return;
+      if (!silent) {
+        setVerifyingEmail(true);
+        setVerificationMsg(null);
+      }
+      try {
+        await current.reload();
+        await current.getIdToken(true);
+        const updated = auth.currentUser;
+        if (updated && updated.emailVerified) {
+          setFirebaseUser(updated);
+          const res = await ensureUserProfile(updated);
+          setProfile(res.profile);
+          setIsAdmin(res.isAdmin);
+          await refreshWorkspace(updated.uid, res.isAdmin);
+        } else if (!silent) {
+          setVerificationMsg(
+            'Email is not verified yet. Open the verification link sent to your inbox, then click Continue again.',
+          );
+        }
+      } catch (err) {
+        if (!silent) {
+          setVerificationMsg(err instanceof Error ? err.message : 'Unable to check verification status.');
+        }
+      } finally {
+        if (!silent) setVerifyingEmail(false);
+      }
+    },
+    [refreshWorkspace],
+  );
+
+  useEffect(() => {
+    if (!firebaseUser || firebaseUser.emailVerified) return;
+    const onReturn = () => {
+      if (document.visibilityState === 'visible') {
+        void handleRefreshVerification(true);
+      }
+    };
+    window.addEventListener('focus', onReturn);
+    document.addEventListener('visibilitychange', onReturn);
+    return () => {
+      window.removeEventListener('focus', onReturn);
+      document.removeEventListener('visibilitychange', onReturn);
+    };
+  }, [firebaseUser, handleRefreshVerification]);
+
+  const handleResendVerification = async () => {
+    const current = auth.currentUser;
+    if (!current) return;
+    setResendingEmail(true);
+    setVerificationMsg(null);
+    try {
+      await sendEmailVerification(current);
+      setVerificationMsg(`Verification email re-sent to ${current.email}. Check your inbox and spam folder.`);
+    } catch (err) {
+      setVerificationMsg(err instanceof Error ? err.message : 'Please wait a moment before resending.');
+    } finally {
+      setResendingEmail(false);
     }
   };
 
@@ -384,10 +471,95 @@ export default function App() {
     );
   }
 
+  if (firebaseUser && !firebaseUser.emailVerified) {
+    return (
+      <ErrorBoundary>
+        <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+          <div className="w-full max-w-md bg-white border border-slate-200 rounded-xl p-7 space-y-5">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-center shrink-0">
+                <MailCheck className="w-5 h-5 text-blue-600" />
+              </div>
+              <div>
+                <h1 className="font-display text-xl font-bold text-slate-900">Verify your email address</h1>
+                <p className="text-xs text-slate-500 mt-1">
+                  Account protection &amp; Firestore tenant rules require email verification.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 leading-relaxed space-y-1.5">
+              <p>
+                We sent a verification link to{' '}
+                <strong className="font-mono text-slate-900">{firebaseUser.email}</strong>.
+              </p>
+              <p className="text-slate-500">
+                Open the link in your inbox (or spam folder), then click Continue below to unlock your 64 GB / 32 vCore workspace.
+              </p>
+            </div>
+
+            {verificationMsg && (
+              <p className="text-xs text-blue-800 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2.5 leading-relaxed">
+                {verificationMsg}
+              </p>
+            )}
+
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={() => void handleRefreshVerification(false)}
+                disabled={verifyingEmail}
+                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 rounded-lg transition-colors"
+              >
+                <RefreshCw className={`w-4 h-4 ${verifyingEmail ? 'animate-spin' : ''}`} />
+                {verifyingEmail ? 'Checking status...' : "I've verified my email — Continue"}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleResendVerification}
+                disabled={resendingEmail}
+                className="w-full py-2.5 px-4 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-60 rounded-lg transition-colors"
+              >
+                {resendingEmail ? 'Sending...' : 'Resend verification email'}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="w-full py-2 text-xs font-medium text-slate-500 hover:text-slate-800"
+              >
+                Sign out / Use another account
+              </button>
+            </div>
+          </div>
+        </div>
+      </ErrorBoundary>
+    );
+  }
+
   if (!firebaseUser || !profile) {
     return (
       <ErrorBoundary>
-        <LandingPage onSignIn={handleSignIn} authLoading={authLoading} authError={authError} />
+        <LandingPage
+          onOpenAuth={(mode) => {
+            setAuthError(null);
+            setAuthModalMode(mode);
+            setAuthModalOpen(true);
+          }}
+          onGoogleSignIn={handleSignIn}
+          authLoading={authLoading}
+          authError={authError}
+        />
+        <AuthModal
+          open={authModalOpen}
+          initialMode={authModalMode}
+          onClose={() => setAuthModalOpen(false)}
+          onGoogleSignIn={handleSignIn}
+          googleLoading={authLoading}
+          externalError={authError}
+          onVerificationNotice={(msg) => setVerificationMsg(msg)}
+        />
       </ErrorBoundary>
     );
   }

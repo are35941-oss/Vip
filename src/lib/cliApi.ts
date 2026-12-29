@@ -16,7 +16,9 @@ export interface HostRuntimeInfo {
   nodeVersion: string;
   availableTools: string[];
   sshxInstalled: boolean;
+  canLaunchNativeSshx: boolean;
   fullShellEnabled: boolean;
+  pinggyReady: boolean;
   workspacesDir: string;
 }
 
@@ -25,6 +27,21 @@ export interface NativeSshxSession {
   vpsId: string;
   url: string | null;
   status: 'starting' | 'running' | 'stopped' | 'error';
+  startedAt: string;
+  lastError: string | null;
+}
+
+export interface PinggyTunnelSession {
+  id: string;
+  vpsId: string;
+  hostname: string;
+  status: 'starting' | 'running' | 'stopped' | 'error';
+  tcpUrl: string | null;
+  sshHost: string | null;
+  sshPort: number | null;
+  sshUsername: string;
+  sshPassword: string;
+  sshCommand: string | null;
   startedAt: string;
   lastError: string | null;
 }
@@ -153,6 +170,42 @@ export async function startNativeSshxApi(payload: {
 export async function stopNativeSshxApi(id: string): Promise<void> {
   const headers = await getAuthHeaders();
   await fetch(`/api/sshx/native/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers,
+  });
+}
+
+export async function getPinggyTunnel(vpsId: string): Promise<PinggyTunnelSession | null> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/pinggy/${encodeURIComponent(vpsId)}`, { headers });
+  if (!res.ok) return null;
+  const body = (await res.json().catch(() => ({}))) as { session?: PinggyTunnelSession | null };
+  return body.session || null;
+}
+
+export async function startPinggyTunnelApi(payload: {
+  vpsId: string;
+  hostname: string;
+  region: string;
+  osImage: string;
+  pinggyToken?: string;
+}): Promise<PinggyTunnelSession> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/pinggy/start', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+  });
+  const body = (await res.json().catch(() => ({}))) as PinggyTunnelSession & { error?: string };
+  if (!res.ok) {
+    throw new Error(body.error || 'Failed to launch Pinggy SSH tunnel.');
+  }
+  return body;
+}
+
+export async function stopPinggyTunnelApi(id: string): Promise<void> {
+  const headers = await getAuthHeaders();
+  await fetch(`/api/pinggy/${encodeURIComponent(id)}`, {
     method: 'DELETE',
     headers,
   });

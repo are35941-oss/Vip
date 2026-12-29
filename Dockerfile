@@ -1,5 +1,4 @@
 # Railway-ready production image for Rackline Cloud
-# Includes real bash, git, python3, curl, tmux, procps, and the official sshx binary.
 FROM node:22-bookworm
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -16,23 +15,29 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     procps \
     python3 \
     python3-pip \
+    tar \
     tmux \
+    util-linux \
     && rm -rf /var/lib/apt/lists/*
 
-# Install official sshx binary so live collaborative SSHX sessions work out of the box on Railway
-RUN curl -sSf https://sshx.io/get | sh -s install || true
+# Install official sshx binary directly into /usr/local/bin
+RUN curl -sSf https://sshx.io/get | sh || true
 
 WORKDIR /app
 
-COPY package.json package-lock.json* ./
-RUN npm ci || npm install
+# Copy package manifests first for layer caching
+COPY package.json .npmrc ./
+COPY package-lock.json* ./
+
+# Force devDependencies install even if Railway injects NODE_ENV=production during build
+RUN NODE_ENV=development npm install --include=dev --legacy-peer-deps --no-audit --no-fund
 
 COPY . .
 
 # Compile Vite frontend and bundle Express server into server.js
 RUN npm run build
 
-# Persistent directory (mount a Railway Volume at /data and set WORKSPACES_DIR=/data/workspaces)
+# Ensure default persistent directory exists
 RUN mkdir -p /data/workspaces
 
 ENV NODE_ENV=production
